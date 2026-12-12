@@ -4,11 +4,11 @@ import tensorflow as tf
 import joblib
 
 # Load the saved model
-model = tf.keras.models.load_model('Output/house_price_model.keras')
+model = tf.keras.models.load_model('Output/house_price_model_optimised.keras')
 # Load the saved Scaler
 # Without scaler price = 471,249,344.00
 # With scaler price = 933,761.50
-scaler = joblib.load('Output/scaler.pkl')
+scaler = joblib.load('Output/scaler_optimised.pkl')
 
 # Create a new house with the exact same 19 features in the exact same order
 new_house = pd.DataFrame([{

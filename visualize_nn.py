@@ -4,9 +4,9 @@ import pandas as pd
 import tensorflow as tf
 import joblib
 
-# 1. Load your saved model, scaler, and dataset
-model = tf.keras.models.load_model('Output/house_price_model.keras')
-scaler = joblib.load('Output/scaler.pkl')
+# 1. Load your saved champion model, scaler, and dataset
+model = tf.keras.models.load_model('Output/house_price_model_optimised.keras')
+scaler = joblib.load('Output/scaler_optimised.pkl')
 
 df = pd.read_csv('Training-data/housing.csv')
 df['house_age'] = 2026 - df['Built Year']
@@ -25,9 +25,10 @@ wanted_features = [
 X_scaled = scaler.transform(df[wanted_features])
 y_actual = df['Price'].values
 
-# 2. Extract real weights and create a model that outputs every layer's internal firing
-weights = [layer.get_weights()[0] for layer in model.layers]
-layer_outputs = [layer.output for layer in model.layers]
+# 2. Extract Dense layer weights and internal activations cleanly
+dense_layers = [layer for layer in model.layers if isinstance(layer, tf.keras.layers.Dense)]
+weights = [layer.get_weights()[0] for layer in dense_layers]
+layer_outputs = [layer.output for layer in dense_layers]
 activation_model = tf.keras.Model(inputs=model.inputs, outputs=layer_outputs)
 
 # Pre-calculate activations for 500 houses so 60 FPS playback stays smooth
@@ -35,7 +36,7 @@ NUM_SAMPLES = 500
 batch_samples = X_scaled[:NUM_SAMPLES]
 batch_raw_acts = activation_model.predict(batch_samples, verbose=0)
 
-# 3. Pygame Display Setup (Auto-fits comfortably to any laptop or desktop screen)
+# 3. Pygame Display Setup (Auto-fits comfortably to your screen without clipping)
 pygame.init()
 screen_info = pygame.display.Info()
 WIDTH = min(1360, int(screen_info.current_w * 0.88))
@@ -51,7 +52,7 @@ label_font = pygame.font.SysFont("consolas", 11)
 layer_sizes = [X_scaled.shape[1]] + [w.shape[1] for w in weights]
 layer_names = ["Inputs (19)", "Dense (128)", "Dense (64)", "Dense (32)", "Price (1)"]
 
-# Calculate (x, y) coordinates with tighter margins so the bottom row never clips
+# Calculate (x, y) coordinates with tight margins so the bottom row never clips
 node_positions = []
 left_margin = 220
 right_margin = 80
@@ -91,19 +92,24 @@ for l_idx, w_matrix in enumerate(weights):
 # 4. Main Animation Loop
 clock = pygame.time.Clock()
 house_idx = 0
+display_idx = 0
 frame_counter = 0
+paused = False
 running = True
 
 while running:
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
+        elif event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE:
+            paused = not paused
 
-    # Switch to a new house every 2 frames (30 houses per second at 60 FPS)
-    if frame_counter % 2 == 0:
-        all_activations = [batch_samples[house_idx]] + [act[house_idx] for act in batch_raw_acts]
-        predicted_price = batch_raw_acts[-1][house_idx][0]
-        actual_price = y_actual[house_idx]
+    # Switch to a new house every 2 frames (30 houses per second at 60 FPS) when not paused
+    if not paused and frame_counter % 2 == 0:
+        display_idx = house_idx
+        all_activations = [batch_samples[display_idx]] + [act[display_idx] for act in batch_raw_acts]
+        predicted_price = batch_raw_acts[-1][display_idx][0]
+        actual_price = y_actual[display_idx]
         house_idx = (house_idx + 1) % NUM_SAMPLES
     frame_counter += 1
 
@@ -111,9 +117,13 @@ while running:
     line_surface.fill((0, 0, 0, 0))
 
     # Draw Header & Live Readout
-    title_surf = font.render("EXACT NEURAL NETWORK (19 -> 128 -> 64 -> 32 -> 1)", True, (120, 230, 180))
+    status_text = " [PAUSED - Press SPACE]" if paused else " [Press SPACE to Pause]"
+    title_surf = font.render(
+        f"EXACT NEURAL NETWORK (19 -> 128 -> 64 -> 32 -> 1){status_text}",
+        True, (120, 230, 180)
+    )
     info_surf = small_font.render(
-        f"House #{house_idx} | Actual: {actual_price:,.0f} | Predicted: {predicted_price:,.0f}",
+        f"House #{display_idx + 1} | Actual: {actual_price:,.0f} | Predicted: {predicted_price:,.0f}",
         True, (200, 220, 210)
     )
     screen.blit(title_surf, (25, 14))
@@ -150,7 +160,7 @@ while running:
 
     screen.blit(line_surface, (0, 0))
 
-    # Draw All Neurons (Slightly smaller radii to stay crisp in a shorter window)
+    # Draw All Neurons
     radii = [6, 2, 3, 5, 11]
     for l_idx, coords in enumerate(node_positions):
         acts = all_activations[l_idx]
